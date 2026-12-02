@@ -540,11 +540,27 @@ function pointLines(type, budget) {
   const { pixels } = atlas(type), tint = rgb(type.accent);
   const texel = (u, v) => { const k = ((v * 1024 | 0) * 1024 + (u * 1024 | 0)) * 4; return [pixels[k] / 255, pixels[k+1] / 255, pixels[k+2] / 255]; };
   const shine = type.shine ?? RIM_GLOW[type.id] ?? 1;
-  const solid = [], glow = [], lines = [], trails = [];
+  const solid = [], glow = [], lines = [], trails = [], spikes = [];
   const put = (b, p, c, size, alpha, s) => b.push(p[0], p[1], p[2], c[0], c[1], c[2], size, alpha, s);
   const spark = (p, c, size, alpha) => put(glow, p, c, size, alpha, rnd());
   const line = (a, b, ca, cb, alpha) => { const s = rnd(); put(lines, a, ca, 0, alpha, s); put(lines, b, cb, 0, alpha, s); };
   const streak = (p, c, alpha) => { const s = rnd(); put(trails, p, c, 0, alpha, s); put(trails, p, c, 1, alpha, s); };
+
+  // A spike: two slightly bent segments leaning out of the surface, bright at the root and
+  // gone by the point. The size slot carries 0…1 along its length, which makes it shimmer.
+  const spike = (p, out, up, len, colour, tipColour, alpha) => {
+    const s = rnd();
+    const seg = (a, b, ca, cb, t0, t1) => { put(spikes, a, ca, t0, alpha, s); put(spikes, b, cb, t1, alpha, s); };
+    const dir = norm(add(mul(out, 0.7 + rnd() * 0.55), mul(up, jit(0.7))));   // fans off the surface, both ways
+    const curl = norm(add(cross(dir, up), [jit(0.6), jit(0.6), jit(0.6)]));
+    const mid = add(add(p, mul(dir, len * 0.5)), mul(curl, len * jit(0.3)));
+    const end = add(add(p, mul(dir, len)), mul(curl, len * jit(0.62)));
+    const root = mix(colour, [1,1,1], 0.55), half = mix(colour, tipColour, 0.5);
+    seg(p, mid, root, half, 0, 0.5);
+    seg(mid, end, half, mul(tipColour, 0.05), 0.5, 1);
+    if (rnd() < 0.45) spark(end, root, 0.008 + rnd() * 0.012, 0.55 * alpha);
+    if (rnd() < 0.16) spark(mid, colour, 0.008, 0.3 * alpha);
+  };
 
   // scatter dots over every surface, coloured from the painted petals
   const areaOf = i => {
@@ -556,8 +572,11 @@ function pointLines(type, budget) {
   for (let i = 0; i < mesh.length; i += 36) total += areaOf(i);
   const density = Math.min(10000, budget / total), grow = Math.min(1.35, Math.sqrt(10000 / density));
   const light = norm([-0.35, 0.65, 0.7]);
+  const tileOf = i => Math.floor(mesh[i+6] * 4) + Math.floor(mesh[i+7] * 2) * 4;
+  const stemSpike = [0.52, 0.86, 0.34], stemTip = [0.12, 0.42, 0.08];
   for (let i = 0; i < mesh.length; i += 36) {
     const want = areaOf(i) * density, count = Math.floor(want) + (rnd() < want % 1 ? 1 : 0);
+    const stem = tileOf(i) === TILE.stem;
     for (let j = 0; j < count; j++) {
       let a = rnd(), b = rnd();
       if (a + b > 1) { a = 1 - a; b = 1 - b; }
@@ -567,6 +586,10 @@ function pointLines(type, budget) {
       const c = [t[0] * at(8) * shade, t[1] * at(9) * shade, t[2] * at(10) * shade];
       put(solid, p, c, (0.0140 + rnd() * 0.0075) * grow, 1, rnd());
       if (rnd() < 1 / 36) streak(p, mix(c, [1,1,1], 0.55), 0.5);
+      if (stem && rnd() < 0.016) {                                   // fine bristles on the stems
+        const side = norm(cross(n, Math.abs(n[1]) > 0.9 ? [1,0,0] : [0,1,0]));
+        spike(p, n, side, 0.022 + Math.pow(rnd(), 2) * 0.075, stemSpike, stemTip, 0.3 * shine);
+      }
     }
   }
 
@@ -579,23 +602,31 @@ function pointLines(type, budget) {
   // the reel's signature: a glowing, hairy rim round every petal
   const rimColour = mix([1,1,1], tint, type.base ? 0.2 : RIM_TINT[type.id] ?? 0.1), leafColour = [0.62, 0.9, 0.3];
   const fringe = FRINGE[type.kind] ?? 1;
+  const leafTip = [0.18, 0.5, 0.12];
   for (const r of rims) {
     if (r.w <= 0) continue;
-    const d = sub(r.b, r.a), want = Math.hypot(d[0], d[1], d[2]) * (r.petal ? 330 * fringe : 130) * r.w;
+    const d = sub(r.b, r.a), want = Math.hypot(d[0], d[1], d[2]) * (r.petal ? 330 * fringe : 150) * r.w;
+    const along = norm(d);
     const count = Math.floor(want) + (rnd() < want % 1 ? 1 : 0), colour = r.petal ? rimColour : leafColour;
     for (let j = 0; j < count; j++) {
       const p = add(add(r.a, mul(d, rnd())), [jit(0.007), jit(0.007), jit(0.007)]);
       spark(p, colour, 0.012 + rnd() * 0.012, (r.petal ? 0.4 * shine : 0.3) * r.w);
-      if (rnd() < (r.petal ? 0.6 : 0.3)) {
+      if (rnd() < (r.petal ? 0.45 : 0.3)) {
         const out = norm(sub(p, r.inner));
-        const q = add(p, add(mul(out, 0.014 + rnd() * 0.048), [jit(0.03), jit(0.03), jit(0.03)]));
+        const q = add(p, add(mul(out, 0.012 + rnd() * 0.034), [jit(0.025), jit(0.025), jit(0.025)]));
         line(p, q, colour, r.petal ? tint : [0.2, 0.55, 0.14], 0.3 * shine * r.w);
         if (rnd() < 0.18) spark(q, colour, 0.01, 0.55 * shine * r.w);
+      }
+      if (rnd() < (r.petal ? 0.13 * fringe : 0.14) * r.w) {        // the long spikes, on petals and leaves alike
+        const out = norm(sub(p, r.inner)), up = norm(cross(along, out));   // up: away from the surface
+        const len = r.petal ? (0.08 + Math.pow(rnd(), 1.7) * 0.46) * fringe * r.w
+                            : (0.05 + Math.pow(rnd(), 2) * 0.24) * r.w;
+        spike(p, out, up, len, colour, r.petal ? tint : leafTip, (r.petal ? 0.72 : 0.46) * shine * r.w);
       }
       if (r.petal && rnd() < 1 / 38) spark(p, tint, 0.09, 0.07);
     }
   }
-  return { solid, glow, lines, trails };
+  return { solid, glow, lines, trails, spikes };
 }
 
 // Builds a group centred on its own middle.

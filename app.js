@@ -46,12 +46,16 @@ void main(){
 const FX_VS = BREEZE + `
 attribute vec3 aPos, aCol; attribute float aSize, aAlpha, aSeed;
 uniform vec2 uMouse;
-uniform float uPix, uSpin, uAspect, uHover;
+uniform float uPix, uSpin, uAspect, uHover, uSwell, uFade;
 uniform mediump float uKind;
-varying vec3 vCol; varying float vA;
+varying vec3 vCol; varying float vA, vStar;
 float h(float n){ return fract(sin(n) * 43758.5453); }
 void main(){
   vec3 p = breeze(aPos);
+  if (uKind > 2.5) {                                        // spikes quiver on their own
+    p.x += sin(uTime * 1.9 + aSeed * 24.) * .008 * aSize;
+    p.z += cos(uTime * 1.6 + aSeed * 37.) * .007 * aSize;
+  }
   // grows from the stem up, each dot sliding in from the side
   float delay = clamp((aPos.y + 2.2) / 4.2, 0., 1.) * .6 + h(aSeed * 91.7) * .28;
   float t = clamp((uBuild - delay) / .45, 0., 1.); t = 1. - pow(1. - t, 3.);
@@ -67,29 +71,40 @@ void main(){
   push.x /= uAspect;
   c.xy += push * c.w;
   vCol = aCol; vA = aAlpha * (.12 + .88 * t);
-  if (uKind > 1.5) {                                        // horizontal light trails
+  vStar = step(.05, aSize) * step(.5, uKind) * step(uKind, 1.5);
+  if (uKind > 2.5) {                                        // spikes: a shimmer, and a wave of light climbing the plant
+    float g = aSize;                                        // 0 at the root, 1 at the point
+    float tw = .58 + .42 * sin(uTime * (1.5 + h(aSeed) * 2.6) + aSeed * 47.);
+    float wave = smoothstep(1.2, 0., abs(aPos.y - (mod(uTime * .5, 10.) - 3.8)));
+    vA *= mix(1., tw, g * .9) * (1. + wave * 1.25);
+    vCol += vec3(.30, .26, .22) * wave;
+  } else if (uKind > 1.5) {                                 // horizontal light trails
     float band = smoothstep(.34, 0., abs(aPos.y - (mod(uTime * .75, 9.) - 3.4)));
     float len = pow(h(aSeed * 31.7), 2.) * (band * .85 + min(uSpin, 1.) * .6 + .018) + (1. - t) * .35;
     c.x += aSize * side * len * c.w;
     vA = aAlpha * (1. - aSize) * clamp(len * 5., 0., 1.);
   }
+  vA *= clamp(1.35 - c.w * .04, .55, 1.) * uFade;           // near parts read brighter, which gives depth
   gl_Position = c;
   float twinkle = uKind > .5 ? .75 + .25 * sin(uTime * (1.5 + h(aSeed) * 3.) + aSeed * 60.) : 1.;
-  gl_PointSize = max(1., aSize * uPix / c.w * twinkle);
+  gl_PointSize = max(1., aSize * uPix / c.w * twinkle * uSwell);
 }`;
 
 const FX_FS = `
 precision mediump float;
 uniform mediump float uKind;
 uniform float uPoints;
-varying vec3 vCol; varying float vA;
+varying vec3 vCol; varying float vA, vStar;
 void main(){
   float a = vA;
   if (uPoints > .5) {
-    float r = length(gl_PointCoord - .5) * 2.;
+    vec2 q = gl_PointCoord - .5;
+    float r = length(q) * 2.;
     if (r > 1.) discard;
     if (uKind < .5) { gl_FragColor = vec4(vCol * (1.08 - .3 * r * r) * a, 1.); return; }
     a *= 1. - r;
+    if (vStar > .5) a += (max(0., 1. - abs(q.x) * 20.) * max(0., 1. - abs(q.y) * 2.6)
+                        + max(0., 1. - abs(q.y) * 20.) * max(0., 1. - abs(q.x) * 2.6)) * .45 * vA;
   }
   gl_FragColor = vec4(vCol, a);
 }`;
@@ -110,7 +125,7 @@ function program(vs, fs, attrs, stride, uniforms) {
   return { p, attrs, stride: stride * 4, u: Object.fromEntries(uniforms.map(n => [n, gl.getUniformLocation(p, n)])) };
 }
 const bedProg = program(BED_VS, BED_FS, [["aPos",3,0],["aNorm",3,3],["aUV",2,6],["aCol",3,8]], 12, ["uMVP","uOffset","uTime","uBuild","uRot","uTex","uBack"]);
-const fxProg = program(FX_VS, FX_FS, [["aPos",3,0],["aCol",3,3],["aSize",1,6],["aAlpha",1,7],["aSeed",1,8]], 9, ["uMVP","uOffset","uTime","uBuild","uMouse","uPix","uSpin","uAspect","uHover","uKind","uPoints"]);
+const fxProg = program(FX_VS, FX_FS, [["aPos",3,0],["aCol",3,3],["aSize",1,6],["aAlpha",1,7],["aSeed",1,8]], 9, ["uMVP","uOffset","uTime","uBuild","uMouse","uPix","uSpin","uAspect","uHover","uSwell","uFade","uKind","uPoints"]);
 
 let enabled = 0;
 function use(prog, buffer) {
@@ -139,7 +154,7 @@ function texture(type) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return t;
 }
-const PARTS = ["mesh", "solid", "glow", "lines", "trails"];
+const PARTS = ["mesh", "solid", "glow", "lines", "trails", "spikes"];
 function upload(type, make) {
   const g = buildGroup(type, make);
   const G = { type, tex: texture(type), bx: g.bx, by: g.by };
@@ -189,7 +204,7 @@ function camera(aspect, dist, yaw, pitch) {
 const view = { time: 0, spin: 0, hover: 0, mouse: [9, 9], trails: true, still: false };
 
 // shot: { cam, offset, build, height, aspect }
-function fx(buffer, mode, kind, shot) {
+function fx(buffer, mode, kind, shot, swell = 1, fade = 1) {
   const u = fxProg.u;
   use(fxProg, buffer.id);
   gl.uniformMatrix4fv(u.uMVP, false, shot.cam.mvp);
@@ -201,6 +216,8 @@ function fx(buffer, mode, kind, shot) {
   gl.uniform1f(u.uPix, shot.height * 0.5 * F);
   gl.uniform1f(u.uSpin, view.spin);
   gl.uniform1f(u.uAspect, shot.aspect);
+  gl.uniform1f(u.uSwell, swell);
+  gl.uniform1f(u.uFade, fade);
   gl.uniform1f(u.uKind, kind);
   gl.uniform1f(u.uPoints, mode === gl.POINTS ? 1 : 0);
   gl.drawArrays(mode, 0, buffer.count);
@@ -222,7 +239,9 @@ function drawFlowers(G, shot, back) {
 
   fx(G.solid, gl.POINTS, 0, shot);
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+  fx(G.glow, gl.POINTS, 1, shot, 3.6, 0.14);                  // a soft halo, then the crisp sparks on top
   fx(G.lines, gl.LINES, 1, shot);
+  fx(G.spikes, gl.LINES, 3, shot);
   fx(G.glow, gl.POINTS, 1, shot);
   if (view.trails && !view.still) fx(G.trails, gl.LINES, 2, shot);
   gl.depthMask(true);
