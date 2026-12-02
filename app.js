@@ -46,7 +46,7 @@ void main(){
 const FX_VS = BREEZE + `
 attribute vec3 aPos, aCol; attribute float aSize, aAlpha, aSeed;
 uniform vec2 uMouse;
-uniform float uPix, uSpin, uAspect, uHover, uSwell, uFade;
+uniform float uPix, uSpin, uAspect, uHover, uSwell, uFade, uDist;
 uniform mediump float uKind;
 varying vec3 vCol; varying float vA, vStar;
 float h(float n){ return fract(sin(n) * 43758.5453); }
@@ -84,7 +84,7 @@ void main(){
     c.x += aSize * side * len * c.w;
     vA = aAlpha * (1. - aSize) * clamp(len * 5., 0., 1.);
   }
-  vA *= clamp(1.35 - c.w * .04, .55, 1.) * uFade;           // near parts read brighter, which gives depth
+  vA *= clamp(1. - (c.w / uDist - 1.) * 1.5, .62, 1.18) * uFade;   // near parts read brighter, which gives depth
   gl_Position = c;
   float twinkle = uKind > .5 ? .75 + .25 * sin(uTime * (1.5 + h(aSeed) * 3.) + aSeed * 60.) : 1.;
   gl_PointSize = max(1., aSize * uPix / c.w * twinkle * uSwell);
@@ -125,7 +125,7 @@ function program(vs, fs, attrs, stride, uniforms) {
   return { p, attrs, stride: stride * 4, u: Object.fromEntries(uniforms.map(n => [n, gl.getUniformLocation(p, n)])) };
 }
 const bedProg = program(BED_VS, BED_FS, [["aPos",3,0],["aNorm",3,3],["aUV",2,6],["aCol",3,8]], 12, ["uMVP","uOffset","uTime","uBuild","uRot","uTex","uBack"]);
-const fxProg = program(FX_VS, FX_FS, [["aPos",3,0],["aCol",3,3],["aSize",1,6],["aAlpha",1,7],["aSeed",1,8]], 9, ["uMVP","uOffset","uTime","uBuild","uMouse","uPix","uSpin","uAspect","uHover","uSwell","uFade","uKind","uPoints"]);
+const fxProg = program(FX_VS, FX_FS, [["aPos",3,0],["aCol",3,3],["aSize",1,6],["aAlpha",1,7],["aSeed",1,8]], 9, ["uMVP","uOffset","uTime","uBuild","uMouse","uPix","uSpin","uAspect","uHover","uSwell","uFade","uDist","uKind","uPoints"]);
 
 let enabled = 0;
 function use(prog, buffer) {
@@ -216,6 +216,7 @@ function fx(buffer, mode, kind, shot, swell = 1, fade = 1) {
   gl.uniform1f(u.uPix, shot.height * 0.5 * F);
   gl.uniform1f(u.uSpin, view.spin);
   gl.uniform1f(u.uAspect, shot.aspect);
+  gl.uniform1f(u.uDist, shot.dist);
   gl.uniform1f(u.uSwell, swell);
   gl.uniform1f(u.uFade, fade);
   gl.uniform1f(u.uKind, kind);
@@ -375,7 +376,8 @@ function thumbnail() {
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const keep = { ...view };
   Object.assign(view, { time: 0, spin: 0, hover: 0, still: true });
-  drawFlowers(G, { cam: camera(1, F * Math.max(G.bx, G.by) * 1.04, 0, 0), offset: [0, 0], build: 3, height: size, aspect: 1 }, back);
+  const near = F * Math.max(G.bx, G.by) * 1.04;
+  drawFlowers(G, { cam: camera(1, near, 0, 0), offset: [0, 0], build: 3, height: size, aspect: 1, dist: near }, back);
   Object.assign(view, keep);
   const g = thumb.getContext("2d");
   g.clearRect(0, 0, 144, 144);
@@ -450,7 +452,7 @@ function tick(ms) {
   gl.clearColor(BACKDROP[0], BACKDROP[1], BACKDROP[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
-  fx(pollen, gl.POINTS, 1, { cam: camera(aspect, 9, yaw, pitch), offset: [0, 0], build: age(started), height: H, aspect });
+  fx(pollen, gl.POINTS, 1, { cam: camera(aspect, 9, yaw, pitch), offset: [0, 0], build: age(started), height: H, aspect, dist: 9 });
   gl.depthMask(true);
 
   places.forEach((home, i) => {
@@ -467,7 +469,7 @@ function tick(ms) {
     const sway = view.still ? 0 : Math.sin(time * 0.32 + i * 2.1) * 0.32;
     gl.depthMask(true);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    drawFlowers(G, { cam: camera(aspect, dist, yaw + sway, pitch), offset: [x, y], build: age(born[i]), height: H, aspect }, BACKDROP);
+    drawFlowers(G, { cam: camera(aspect, dist, yaw + sway, pitch), offset: [x, y], build: age(born[i]), height: H, aspect, dist }, BACKDROP);
   });
 }
 

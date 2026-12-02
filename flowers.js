@@ -142,7 +142,7 @@ function paintAtlas(type) {
     base(p.stops);
     if (p.margin) edges(p.margin[0], p.margin[1], 0.27);
     if (p.guide) glowAt(0, 0.02, W * 0.17, H * p.guide[1], p.guide[0], 0.95);
-    veins(p.vein, 21, 0.17);
+    veins(p.vein, 26, 0.2);
     if (p.rays) for (let i = 0; i < 26; i++) { const u = jit(1.7); g.strokeStyle = rgba(p.rays, 0.25 + rnd() * 0.4); g.lineWidth = 1.5 + rnd() * 2; g.beginPath(); g.moveTo(X(u * 0.35), Y(0.3)); g.quadraticCurveTo(X(u * 0.7), Y(0.42), X(u), Y(0.46 + rnd() * 0.22)); g.stroke(); }
     if (p.midrib) midrib(p.midrib[0], p.midrib[1], 0.9);
     if (p.spots) for (let i = 0; i < p.spots[1]; i++) {
@@ -214,9 +214,23 @@ function grid(fn, na, nb, tile, colour = [1,1,1], edge = null) {
   if (!petal) return;
   for (let i = 0; i < na; i++) rims.push({ a: P[nb][i], b: P[nb][i + 1], inner: P[nb - 1][i], w: 1, petal });
   const lifted = (i, j) => add(P[j][i], mul(N[j][i], N[j][i][2] < 0 ? -0.008 : 0.008));
-  for (const k of [0.14, 0.27, 0.39, 0.5, 0.61, 0.73, 0.86]) {
-    const i = Math.round(k * na), end = Math.floor(nb * (0.62 + rnd() * 0.3));
-    for (let j = 1; j < end; j++) strands.push({ a: lifted(i, j), b: lifted(i, j + 1), uv: tileUV(tile, i / na, j / nb), colour, fade: 1 - 0.5 * j / nb });
+  const vein = (i, j, i2, j2, fade) => strands.push({ a: lifted(i, j), b: lifted(i2, j2), uv: tileUV(tile, i / na, j / nb), colour, fade });
+  const ribs = [0.07, 0.15, 0.23, 0.31, 0.39, 0.5, 0.61, 0.69, 0.77, 0.85, 0.93];
+  for (const k of ribs) {
+    const i = Math.round(k * na), end = Math.floor(nb * (0.6 + rnd() * 0.33));
+    const strong = Math.abs(k - 0.5) < 0.06 ? 1.35 : 0.8 + rnd() * 0.5;      // the midrib carries furthest
+    for (let j = 1; j < end; j++) vein(i, j, Math.min(na, i + 1), j + 1, strong * (1 - 0.5 * j / nb));
+    // a branch leaving the rib halfway up
+    const br = Math.floor(end * (0.4 + rnd() * 0.3)), dir = k < 0.5 ? -1 : 1;
+    for (let j = br, i2 = i; j < Math.min(nb, br + 6); j++) {
+      const next = Math.max(0, Math.min(na, i2 + dir));
+      vein(i2, j, next, j + 1, 0.55 * (1 - j / nb));
+      i2 = next;
+    }
+  }
+  for (let n = 0; n < 30; n++) {                                             // fine cross veinlets between the ribs
+    const j = 2 + Math.floor(rnd() * (nb - 4)), i = Math.floor(rnd() * (na - 2));
+    vein(i, j, i + 2, Math.max(0, Math.min(nb, j + (rnd() < 0.5 ? 1 : -1))), 0.45);
   }
 }
 const petalEdge = (u, v) => Math.max(Math.abs(u) * smooth(0.18, 0.45, v), smooth(0.9, 1, v));
@@ -294,7 +308,7 @@ function spider(F, type, open) {
     const a = f / 5 * 6.2832 + 0.4;
     const centre = f === 4 ? local(F, 0, 0.04, 0.16) : local(F, Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0);
     const G = { c: centre, R: F.R * 0.74, ...frame(add(F.n, mul(spoke(F, a).out, f === 4 ? 0.1 : 0.75)), a) };
-    tube(local(F, 0, 0, -0.35), local(F, 0, 0, -0.15), mix(F.c, centre, 0.7), centre, 0.026 * F.R, 0.016 * F.R, 10, 6, TILE.stem);
+    tube(local(F, 0, 0, -0.35), local(F, 0, 0, -0.15), mix(F.c, centre, 0.7), centre, 0.037 * F.R, 0.023 * F.R, 10, 6, TILE.stem);
     for (let i = 0; i < 6; i++) lilyTepal(G, { theta: i / 6 * 6.2832 + jit(0.4), phase: rnd() * 6.28, width: 0.072, lift: 0, length: 0.95, open: 1.55 * open, twist: 0.3, wave: 0.05, tile: i % 2 ? TILE.petal : TILE.petal2 });
     if (open > 0.15) for (let i = 0; i < 4; i++) {
       const b = i / 4 * 6.2832 + jit(0.7), x = Math.cos(b), y = Math.sin(b);
@@ -429,14 +443,19 @@ const KINDS = { lily, spider, rose, tulip, lotus, daisy, hibiscus };
 
 // ─── Stems, leaves, buds ───────────────────────────────────────────────────
 function leaf(base, tip, facing, width, oval) {
-  const axis = sub(tip, base), n = norm(facing), side = norm(cross(n, axis)), phase = rnd() * 6;
+  const axis = mul(sub(tip, base), oval ? 0.8 : 1);       // broad leaves are shorter, so they read as ovals
+  const n = norm(facing), side = norm(cross(n, axis)), phase = rnd() * 6, teeth = 9 + Math.floor(rnd() * 3);
   const at = (w, t) => {
     let h = width * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, 0.025 + 0.975 * Math.pow(t, oval ? 0.72 : 0.8)))), oval ? 0.9 : 0.8);
-    if (oval) h *= 1.6 * (1 + 0.1 * (t * 14 % 1 - 0.5) * smooth(0.12, 0.3, t));
+    if (oval) {
+      // a saw edge: each tooth climbs to a point and drops back, fading out at the stalk and the tip
+      const saw = 1 - 0.19 * (1 - (t * teeth) % 1) * smooth(0.08, 0.26, t) * (1 - smooth(0.9, 1, t));
+      h *= 1.95 * saw;
+    }
     const lift = 0.22 * Math.sin(t * 2.7) - 0.24 * t*t + 0.48 * Math.abs(w) * h + 0.03 * Math.sin(t * 9 + phase) * w * w;
     return add(base, add(mul(axis, t), add(mul(side, w * h), mul(n, lift))));
   };
-  grid((a, b) => at(a * 2 - 1, b), 12, 30, oval ? TILE.leafOval : TILE.leaf, mul([1,1,1], 0.9 + rnd() * 0.25), (u, v) => Math.abs(u) * 0.82 * smooth(0.1, 0.3, v));
+  grid((a, b) => at(a * 2 - 1, b), 12, oval ? 54 : 30, oval ? TILE.leafOval : TILE.leaf, mul([1,1,1], 0.9 + rnd() * 0.25), (u, v) => Math.abs(u) * 0.82 * smooth(0.1, 0.3, v));
 }
 
 function lilyBud(base, tip, radius) {
@@ -450,7 +469,7 @@ function lilyBud(base, tip, radius) {
 }
 
 function bud(type, from, base, tip, radius) {
-  tube(from, add(from, [(base[0] - from[0]) * 0.2, (base[1] - from[1]) * 0.55, -0.15]), add(base, mul(sub(base, tip), 0.5)), base, 0.032, 0.022, 20, 7, TILE.stem);
+  tube(from, add(from, [(base[0] - from[0]) * 0.2, (base[1] - from[1]) * 0.55, -0.15]), add(base, mul(sub(base, tip), 0.5)), base, 0.046, 0.032, 20, 7, TILE.stem);
   if (type.kind === "lily" || type.kind === "spider") return lilyBud(base, tip, radius);
   const axis = sub(tip, base), len = Math.hypot(axis[0], axis[1], axis[2]);
   const R = len * (type.kind === "tulip" ? 0.62 : type.kind === "daisy" ? 0.55 : 0.68);
@@ -470,7 +489,7 @@ function bloom(type, root, spec) {
   if (type.kind === "tulip") F.c = add(c, [0, -0.45, 0]);
   const neck = add(F.c, mul(F.n, -0.05 * R));
   const behind = add(neck, add(mul(F.n, -0.55), [bend[0] * -0.15, -0.15, -0.1]));
-  tube(root, add(root, [bend[0] * 0.3, 0.7, -0.3]), behind, neck, 0.048, 0.034, 34, 8, TILE.stem);
+  tube(root, add(root, [bend[0] * 0.3, 0.7, -0.3]), behind, neck, 0.069, 0.049, 34, 8, TILE.stem);
   if (type.kind === "lily" || type.kind === "daisy") blob(add(F.c, mul(F.n, -0.07 * R)), mul(F.n, 0.14 * R), mul(F.u, 0.065 * R), mul(F.v, 0.065 * R), rgb("#6ea83c"), 10, 7);
   KINDS[type.kind](F, type, open);
 }
@@ -531,7 +550,7 @@ function atlas(type) {
   return atlasCache.get(type.id);
 }
 
-const FRINGE = { rose: 0.5, daisy: 0.6, lotus: 0.6, tulip: 0.8, spider: 0.8 };
+const FRINGE = { rose: 0.5, daisy: 0.6, lotus: 0.6, hibiscus: 0.7, tulip: 0.8, spider: 0.8 };
 const RIM_GLOW = { crimson: 0.9, stargazer: 0.85, white: 0.55, daisy: 0.55, pink: 0.75, golden: 0.8, sunflower: 0.85 };  // pale petals glare otherwise
 const RIM_TINT = { rose: 0.3, sunflower: 0.45, golden: 0.35, tiger: 0.3, spider: 0.35 };
 
@@ -586,7 +605,7 @@ function pointLines(type, budget) {
       const c = [t[0] * at(8) * shade, t[1] * at(9) * shade, t[2] * at(10) * shade];
       put(solid, p, c, (0.0140 + rnd() * 0.0075) * grow, 1, rnd());
       if (rnd() < 1 / 36) streak(p, mix(c, [1,1,1], 0.55), 0.5);
-      if (stem && rnd() < 0.016) {                                   // fine bristles on the stems
+      if (stem && rnd() < 0.02) {                                   // fine bristles on the stems
         const side = norm(cross(n, Math.abs(n[1]) > 0.9 ? [1,0,0] : [0,1,0]));
         spike(p, n, side, 0.022 + Math.pow(rnd(), 2) * 0.075, stemSpike, stemTip, 0.3 * shine);
       }
@@ -617,9 +636,9 @@ function pointLines(type, budget) {
         line(p, q, colour, r.petal ? tint : [0.2, 0.55, 0.14], 0.3 * shine * r.w);
         if (rnd() < 0.18) spark(q, colour, 0.01, 0.55 * shine * r.w);
       }
-      if (rnd() < (r.petal ? 0.13 * fringe : 0.14) * r.w) {        // the long spikes, on petals and leaves alike
+      if (rnd() < (r.petal ? 0.085 * fringe : 0.14) * r.w) {        // the long spikes, on petals and leaves alike
         const out = norm(sub(p, r.inner)), up = norm(cross(along, out));   // up: away from the surface
-        const len = r.petal ? (0.08 + Math.pow(rnd(), 1.7) * 0.46) * fringe * r.w
+        const len = r.petal ? (0.05 + Math.pow(rnd(), 2) * 0.26) * fringe * r.w
                             : (0.05 + Math.pow(rnd(), 2) * 0.24) * r.w;
         spike(p, out, up, len, colour, r.petal ? tint : leafTip, (r.petal ? 0.72 : 0.46) * shine * r.w);
       }
