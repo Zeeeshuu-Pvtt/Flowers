@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Flowers</title>
+<style>
+  :root { --side: 0px; }
+  html, body { margin: 0; height: 100%; background: #030205; overflow: hidden; color: #fff; font-family: "Segoe UI", system-ui, sans-serif; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas#c:active { cursor: grabbing; }
+  body.open { --side: 232px; }
+
+  header { position: fixed; top: 3.5vh; left: var(--side); right: 0; padding: 0 16px; text-align: center; pointer-events: none; transition: left .35s;
+    font-family: "Segoe Script", "Brush Script MT", cursive; text-shadow: 0 0 18px rgba(255, 60, 130, .55); }
+  header p { margin: 0; font-size: clamp(17px, 2.8vw, 30px); line-height: 1.5; }
+  header b { font-weight: 700; letter-spacing: .04em; }
+
+  button { font: inherit; color: #fff; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .pill { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.22); border-radius: 99px; padding: 8px 14px; font-size: 12px; }
+  .pill:hover { background: rgba(255,255,255,.17); }
+
+  /* collapsed: only this small button */
+  #open { position: fixed; z-index: 2; top: 14px; left: 14px; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(8px); transition: opacity .25s, translate .35s; }
+  #open i { width: 11px; height: 11px; border-radius: 50%; background: var(--c0); box-shadow: 0 0 8px var(--c0); }
+  #open i + i { margin-left: -4px; background: var(--c1); box-shadow: 0 0 8px var(--c1); }
+  .open #open { opacity: 0; translate: -20px 0; pointer-events: none; }
+
+  /* expanded: the picker slides in */
+  #panel { position: fixed; z-index: 3; top: 12px; bottom: 12px; left: 12px; width: 208px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 12px;
+    background: rgba(18, 12, 26, .84); border: 1px solid rgba(255,255,255,.12); border-radius: 18px; backdrop-filter: blur(12px); box-shadow: 0 12px 40px rgba(0,0,0,.5);
+    translate: calc(-100% - 20px) 0; visibility: hidden; transition: translate .35s, visibility 0s .35s; }
+  .open #panel { translate: 0 0; visibility: visible; transition: translate .35s; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  h1 { margin: 0; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.8); }
+  #close { padding: 4px 10px; font-size: 11px; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: rgba(0,0,0,.35); }
+  .seg button { border: 0; background: none; border-radius: 8px; padding: 6px 0; font-size: 12px; color: rgba(255,255,255,.65); }
+  .seg button[aria-pressed="true"] { background: rgba(255,255,255,.16); color: #fff; }
+  #list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 1px 3px 1px 1px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; }
+  .card { flex: none; display: flex; align-items: center; gap: 9px; text-align: left; padding: 5px; border-radius: 13px; border: 1px solid transparent; background: rgba(255,255,255,.045); transition: background .2s, border-color .2s; }
+  .card:hover { background: rgba(255,255,255,.12); }
+  .card[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .thumb { flex: none; width: 46px; height: 46px; border-radius: 10px; background: #0b0810 center / cover; }
+  .name { flex: 1; font-size: 12.5px; line-height: 1.25; }
+  .tags { font-size: 10px; letter-spacing: .1em; color: var(--accent); padding-right: 3px; white-space: nowrap; }
+
+  h2 { display: flex; justify-content: space-between; gap: 8px; margin: 0 2px 8px; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.75); }
+  #colourName { letter-spacing: .04em; text-transform: none; font-weight: 400; color: rgba(255,255,255,.55); }
+  #swatches { display: grid; grid-template-columns: repeat(6, 24px); justify-content: space-between; gap: 8px 0; padding: 1px 2px 2px; }
+  .sw { position: relative; width: 24px; height: 24px; box-sizing: border-box; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.22); background: var(--sw); }
+  .sw[aria-pressed="true"], .sw.on { border-color: #fff; box-shadow: 0 0 10px #fff9; }
+  .sw.natural { background: rgba(255,255,255,.1); font-size: 13px; line-height: 1; }
+  .sw.custom { display: block; background: conic-gradient(#f33, #fd0, #3d5, #0cf, #55f, #e3e, #f33); cursor: pointer; }
+  .sw.custom.on { background: var(--sw); }
+  .sw.custom::after { content: "+"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 700; text-shadow: 0 0 4px #000; pointer-events: none; }
+  .sw.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .sw.custom:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+
+  footer { position: fixed; bottom: 16px; left: var(--side); right: 0; padding: 0 12px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 16px; pointer-events: none; transition: left .35s;
+    font: 12px/1 Consolas, "Courier New", monospace; color: rgba(255,255,255,.55); }
+  footer > button, footer > label { pointer-events: auto; }
+  label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  input { accent-color: #ff5c93; margin: 0; }
+
+  .busy, .busy * { cursor: progress !important; }
+  #err { position: fixed; inset: 40% 16px auto; text-align: center; display: none; }
+
+  @media (max-width: 720px) {
+    body.open { --side: 0px; }
+    #panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 234px; gap: 7px; padding: 9px; translate: 0 calc(100% + 20px); }
+    .top { order: -1; }
+    h1 { font-size: 11px; }
+    .seg button { padding: 3px 0; }
+    #list { flex-direction: row; }
+    .card { flex-direction: column; width: 76px; text-align: center; gap: 3px; }
+    .name { font-size: 10px; }
+    .tags { display: none; }
+    h2 { margin-bottom: 5px; font-size: 10px; }
+    #swatches { display: flex; gap: 7px; overflow-x: auto; justify-content: flex-start; }
+    .sw { flex: none; }
+    .sw.custom { order: -1; }
+    header { top: 62px; }
+    footer .hint { display: none; }
+    .open footer { visibility: hidden; }
+  }
+  @media (prefers-reduced-motion: reduce) { #panel, #open, header, footer, .open #panel { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Two animated bunches of flowers drawn with glowing dots and lines"></canvas>
+
+<header>
+  <p>Who needs <b>FLOWERS?</b></p>
+  <p>When you can <b>CODE</b> them.</p>
+</header>
+
+<button type="button" id="open" class="pill" aria-controls="panel" aria-expanded="false"><i></i><i></i> Flowers &#9656;</button>
+
+<aside id="panel" aria-label="Flower picker">
+  <div class="top">
+    <h1>Flowers</h1>
+    <button type="button" id="close" class="pill">&#9666; Hide</button>
+  </div>
+  <div class="seg" role="group" aria-label="Apply to">
+    <button type="button" data-apply="both" aria-pressed="true">Both</button>
+    <button type="button" data-apply="0" aria-pressed="false">Left</button>
+    <button type="button" data-apply="1" aria-pressed="false">Right</button>
+  </div>
+  <div id="list"></div>
+  <section>
+    <h2>Colour <span id="colourName"></span></h2>
+    <div id="swatches" role="group" aria-label="Flower colour">
+      <label class="sw custom" title="Pick any colour"><input type="color" id="custom" value="#ff2e63" aria-label="Pick any colour"></label>
+    </div>
+  </section>
+</aside>
+
+<footer>
+  <button type="button" id="replay" class="pill">Bloom again</button>
+  <label><input type="checkbox" id="trails" checked> Light trails</label>
+  <span class="hint">drag to turn &middot; scroll to zoom &middot; hover to scatter</span>
+</footer>
+<div id="err">This page needs WebGL. Try it in Chrome or Edge with hardware acceleration on.</div>
+
+<script src="flowers.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
